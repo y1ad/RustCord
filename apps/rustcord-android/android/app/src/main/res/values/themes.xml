@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.RustCord" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:statusBarColor">@color/bg_side</item>
+        <item name="android:navigationBarColor">@color/bg_rail</item>
+        <item name="android:windowBackground">@color/bg_rail</item>
+    </style>
+
+    <style name="Theme.RustCord.Login" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:statusBarColor">@color/bg_side</item>
+        <item name="android:navigationBarColor">@color/bg_rail</item>
+        <item name="android:windowBackground">@color/bg_rail</item>
+    </style>
+</resources>

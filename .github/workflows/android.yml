@@ -1,0 +1,79 @@
+name: Android
+
+on:
+  push:
+    paths:
+      - "apps/rustcord-android/**"
+      - "crates/discord/**"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      NDK_VERSION: "26.3.11579264"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install the NDK
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "ndk;${NDK_VERSION}" "platforms;android-34" "build-tools;34.0.0"
+          echo "ANDROID_NDK_HOME=${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/rustcord-android
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Build the Rust library
+        working-directory: apps/rustcord-android
+        run: cargo ndk -t arm64-v8a -o android/app/src/main/jniLibs build --release
+
+      - name: Check the library landed
+        run: find apps/rustcord-android/android/app/src/main/jniLibs -type f -exec ls -l {} \;
+
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          # With the ANDROID_KEYSTORE_B64 secret, every build has the same signature and
+          # updates install over the old one. Without it a throwaway key is made.
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/rustcord.jks"
+          else
+            keytool -genkeypair -storetype PKCS12 -keystore "$RUNNER_TEMP/rustcord.jks" \
+              -storepass rustcord -keypass rustcord -alias rustcord \
+              -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=RustCord"
+          fi
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build the APK
+        working-directory: apps/rustcord-android/android
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/rustcord.jks
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS || 'rustcord' }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'rustcord' }}
+        run: gradle --no-daemon assembleRelease
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RustCord-android
+          path: apps/rustcord-android/android/app/build/outputs/apk/release/*.apk
