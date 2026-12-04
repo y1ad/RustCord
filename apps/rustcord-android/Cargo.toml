@@ -1,0 +1,32 @@
+[package]
+name = "rustcord-android"
+version = "0.1.0"
+edition = "2021"
+license = "PolyForm-Noncommercial-1.0.0"
+description = "RustCord for Android: a touch-first Discord client on RustCord's protocol crate"
+
+[lib]
+name = "rustcord_android"
+crate-type = ["cdylib"]
+
+# Its own workspace: stock egui (not the desktop's patched renderer) and its own
+# lockfile. The protocol crate is used by path.
+[workspace]
+
+[dependencies]
+discord = { path = "../../crates/discord" }
+eframe = { version = "0.29", default-features = false, features = ["glow", "default_fonts", "android-game-activity"] }
+winit = { version = "0.30", features = ["android-game-activity"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
+reqwest = { version = "0.12", default-features = false }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+serde_json = "1"
+log = "0.4"
+android_logger = "0.14"
+jni = "0.21"
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
