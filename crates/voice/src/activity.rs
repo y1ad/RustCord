@@ -4,6 +4,30 @@
 // modifications are under the same terms. See crates/voice/NOTICE.md.
 //! Display-only activity; never gates or changes transmitted audio.
 // (A -45 dBFS level threshold detects sound, not speech: steady noise above it shows as talking.)
+
+// RustCord: the voice changer (`crates/voicefx`). It is compiled into this crate by path, so
+// the voice crate gets no new dependency (and the workspace lockfile stays as it is). The
+// effect is applied to every outgoing frame in `InputGate::apply`.
+#[allow(dead_code)]
+#[path = "../../voicefx/src/lib.rs"]
+mod voicefx;
+
+/// Voice changer controls, reachable as associated functions of the public `VoiceHandle`.
+impl crate::VoiceHandle {
+    /// The effects on offer: `(id, name)`, id 0 being "no effect".
+    pub fn voice_effects() -> Vec<(u8, &'static str)> {
+        voicefx::Effect::ALL.iter().map(|e| (e.id(), e.label())).collect()
+    }
+    /// Choose the effect everyone in the call hears on your voice (takes effect within 20 ms).
+    pub fn set_voice_effect(id: u8) {
+        voicefx::set_global(voicefx::Effect::from_id(id));
+    }
+    /// The id of the effect in use.
+    pub fn voice_effect() -> u8 {
+        voicefx::global().id()
+    }
+}
+
 pub(crate) fn hold(energy: f32, previous: u8) -> u8 {
     if energy.is_finite() && energy > 960.0 * 0.000_031_623 {
         10 // 200 ms at the transport's 20 ms cadence.
@@ -28,6 +52,9 @@ pub(crate) fn level_db(frame: &[f32; 960]) -> f32 {
 /// sits in the frame before the one loud enough to open it. That frame is kept, and when
 /// the gate opens it goes out first ([`InputGate::take_lead`]), so words are not clipped;
 /// each burst of speech is sent 20 ms later for it.
+///
+/// RustCord: the voice changer runs first, so the gate, the lead-in and everything sent
+/// are the changed voice.
 #[derive(Default)]
 pub(crate) struct InputGate {
     remaining: u8,
@@ -36,9 +63,16 @@ pub(crate) struct InputGate {
     previous: Option<[f32; 960]>,
     /// That frame, ramped in, when the gate has just opened.
     lead: Option<[f32; 960]>,
+    /// The voice changer (its effect follows `voicefx::global()`).
+    fx: voicefx::VoiceFx,
 }
 impl InputGate {
     pub fn apply(&mut self, frame: &mut [f32; 960], threshold: Option<i16>) -> bool {
+        let effect = voicefx::global();
+        self.fx.set_effect(effect);
+        if effect != voicefx::Effect::Off {
+            self.fx.process_block(frame);
+        }
         let Some(threshold) = threshold else {
             self.gain = 1.0;
             self.remaining = 0;

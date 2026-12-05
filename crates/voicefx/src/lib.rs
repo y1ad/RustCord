@@ -3,9 +3,14 @@
 //!
 //! Everything is allocated in `VoiceFx::new`; `process` allocates nothing. The delay is
 //! about 15 ms for the pitch effects and zero for the others.
+//!
+//! This file is a standalone crate (`crates/voicefx`) and is also compiled straight into
+//! the voice crate (`crates/voice/src/activity.rs` includes it by path), so the voice crate
+//! needs no new dependency.
 #![forbid(unsafe_code)]
 
 use std::f32::consts::PI;
+use std::sync::atomic::{AtomicU8, Ordering};
 
 /// Delay-line length (a power of two, so wrapping is a mask).
 const LEN: usize = 8192;
@@ -15,20 +20,21 @@ const WINDOW_SECS: f32 = 0.030;
 
 /// The effects on offer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub enum Effect {
-    Off,
+    Off = 0,
     /// Lower pitch (about a fourth down).
-    Deep,
+    Deep = 1,
     /// Higher pitch (about a fourth up).
-    High,
+    High = 2,
     /// Much higher pitch.
-    Chipmunk,
+    Chipmunk = 3,
     /// Very low and distorted.
-    Demon,
+    Demon = 4,
     /// Ring modulation, a metallic robot voice.
-    Robot,
+    Robot = 5,
     /// Repeating echo.
-    Echo,
+    Echo = 6,
 }
 
 impl Effect {
@@ -47,6 +53,26 @@ impl Effect {
             Effect::Echo => "Eco",
         }
     }
+
+    pub fn id(self) -> u8 {
+        self as u8
+    }
+
+    /// Unknown ids mean no effect.
+    pub fn from_id(id: u8) -> Effect {
+        Effect::ALL.iter().copied().find(|e| e.id() == id).unwrap_or(Effect::Off)
+    }
+}
+
+/// The effect the call is using right now: set from the UI, read by the audio worker.
+static GLOBAL: AtomicU8 = AtomicU8::new(0);
+
+pub fn set_global(effect: Effect) {
+    GLOBAL.store(effect.id(), Ordering::Relaxed);
+}
+
+pub fn global() -> Effect {
+    Effect::from_id(GLOBAL.load(Ordering::Relaxed))
 }
 
 /// Two read taps on a delay line, half a window apart, whose delay drifts so that the
@@ -95,6 +121,12 @@ pub struct VoiceFx {
     echo: Box<[f32]>,
     echo_write: usize,
     echo_delay: usize,
+}
+
+impl Default for VoiceFx {
+    fn default() -> Self {
+        Self::new(48_000.0)
+    }
 }
 
 impl VoiceFx {
@@ -178,6 +210,14 @@ mod tests {
             let x = (i as f32 * 0.01).sin() * 0.3;
             assert_eq!(fx.process(x), x);
         }
+    }
+
+    #[test]
+    fn ids_round_trip_and_unknown_ids_mean_off() {
+        for effect in Effect::ALL {
+            assert_eq!(Effect::from_id(effect.id()), effect);
+        }
+        assert_eq!(Effect::from_id(200), Effect::Off);
     }
 
     #[test]
