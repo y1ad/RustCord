@@ -1,0 +1,12 @@
+[package]
+name = "voicefx"
+version = "0.1.0"
+edition = "2021"
+license = "PolyForm-Noncommercial-1.0.0"
+description = "Voice changer for RustCord: pitch, robot and echo effects on 48 kHz mono samples. No dependencies."
+publish = false
+
+# Its own workspace root, so it builds on its own and doesn't touch the main Cargo.lock.
+[workspace]
+
+[dependencies]
